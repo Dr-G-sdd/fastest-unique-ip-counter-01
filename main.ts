@@ -1,7 +1,12 @@
 // Fastest Unique IP Counter
 // ==========================
-// Reads IPv4 addresses from stdin, one per line, ignoring empty lines,
-// and prints the number of distinct addresses.
+// Reads IPv4 addresses from a file (make.fun harness: the single .in
+// file in the input directory, MAKEFUN_INPUT_DIR, /input in the
+// grader's container), one per line, ignoring empty lines, and writes
+// the number of distinct addresses to <outputDir>/<id>.out
+// (MAKEFUN_OUTPUT_DIR, /output in the grader's container). When no
+// input directory exists (local manual testing), it falls back to
+// reading stdin and printing the answer to stdout.
 //
 // Approach: parse into a Uint32Array, sort it with the engine's native
 // numeric sort, then count unique values in a single pass.
@@ -23,7 +28,7 @@
 // ~3x faster than a plain Set<number> over the same byte-level parser.
 //
 // Parsing:
-//   * The whole of stdin is read once as a Buffer (fs.readFileSync(0)).
+//   * The whole input is read once as a Buffer.
 //   * Addresses are parsed byte-by-byte with char-code arithmetic —
 //     no per-line string is ever created, no split(), no parseInt().
 //   * The hot loop tests for a digit first (c >= 48). Digits are the
@@ -43,7 +48,30 @@
 // no network access. Only `node:fs` is imported.
 import * as fs from "node:fs";
 
-const buf = fs.readFileSync(0);
+// File mode (make.fun harness): the input directory holds exactly one
+// .in file; the answer goes to <outputDir>/<id>.out. The directories
+// come from MAKEFUN_INPUT_DIR / MAKEFUN_OUTPUT_DIR (the sandbox passes
+// the mounts as environment variables; in the grader's container they
+// are /input and /output). Fall back to stdin/stdout only when no input
+// directory exists or it holds no .in file (local manual testing).
+let buf: Buffer;
+let outPath: string | null = null;
+const inputDir = process.env.MAKEFUN_INPUT_DIR ?? "/input";
+const outputDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
+if (fs.existsSync(inputDir)) {
+  const names = fs.readdirSync(inputDir).filter((f) => f.endsWith(".in"));
+  if (names.length > 0) {
+    const inFile = names[0];
+    const id = inFile.slice(0, -3);
+    buf = fs.readFileSync(inputDir + "/" + inFile);
+    fs.mkdirSync(outputDir, { recursive: true });
+    outPath = outputDir + "/" + id + ".out";
+  } else {
+    buf = fs.readFileSync(0);
+  }
+} else {
+  buf = fs.readFileSync(0);
+}
 
 // Upper bound on the number of addresses: the shortest possible line is
 // 8 bytes ("0.0.0.0\n"), so lines <= buf.length / 8.
@@ -89,4 +117,5 @@ for (let i = 0; i < n; i++) {
   if (i === 0 || a[i] !== a[i - 1]) count++;
 }
 
-process.stdout.write(String(count) + "\n");
+if (outPath !== null) fs.writeFileSync(outPath, String(count) + "\n");
+else process.stdout.write(String(count) + "\n");
